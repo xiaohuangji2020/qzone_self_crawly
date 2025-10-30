@@ -12,27 +12,28 @@ app.use(express.json());
 // API 路由：触发爬取
 app.post('/api/crawl', async (req, res) => {
   try {
-    const { username, cookie } = req.body;
+    const { cookie } = req.body;
 
     // 验证必填字段
-    if (!username || !cookie) {
+    if (!cookie) {
       return res.status(400).json({
         success: false,
-        message: '用户名和Cookie不能为空'
+        message: 'Cookie不能为空'
       });
     }
 
-    console.log(`开始爬取用户 ${username} 的QQ空间说说...`);
+    console.log('开始爬取QQ空间说说...');
 
-    // 调用爬虫函数
-    const result = await crawlQzoneTalks(username, cookie);
+    // 调用爬虫函数，返回 { buffer, filename }
+    const result = await crawlQzoneTalks(cookie);
 
-    // 返回爬取结果
-    res.json({
-      success: true,
-      data: result,
-      message: '爬取成功'
-    });
+    // 设置响应头，返回zip文件
+    res.setHeader('Content-Type', 'application/zip');
+    res.setHeader('Content-Disposition', `attachment; filename="${encodeURIComponent(result.filename)}"`);
+    res.setHeader('Content-Length', result.buffer.length);
+
+    res.send(result.buffer);
+    console.log(`爬取完成，文件已发送: ${result.filename}`);
 
   } catch (error) {
     console.error('爬取失败:', error);

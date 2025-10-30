@@ -1,34 +1,23 @@
 <template>
   <div class="crawler-form">
     <div class="form-group">
-      <label for="username">QQ号/用户名</label>
-      <input
-        id="username"
-        v-model="formData.username"
-        type="text"
-        placeholder="请输入QQ号或用户名"
-        :disabled="loading"
-      />
-    </div>
-
-    <div class="form-group">
       <label for="cookie">Cookie</label>
       <textarea
         id="cookie"
         v-model="formData.cookie"
-        rows="5"
-        placeholder="请输入完整的Cookie（从浏览器开发者工具中获取）"
+        rows="6"
+        placeholder="请输入完整的Cookie（从浏览器开发者工具中获取，必须包含p_skey）"
         :disabled="loading"
       ></textarea>
       <div class="hint">
-        提示：登录QQ空间后，按F12打开开发者工具，在Network标签中找到请求，复制Cookie
+        提示：登录QQ空间后，按F12打开开发者工具，在Network标签中找到请求，复制完整的Cookie
       </div>
     </div>
 
     <button
       class="submit-btn"
       @click="handleCrawl"
-      :disabled="loading || !formData.username || !formData.cookie"
+      :disabled="loading || !formData.cookie"
     >
       {{ loading ? '爬取中...' : '开始爬取' }}
     </button>
@@ -37,16 +26,9 @@
       {{ message }}
     </div>
 
-    <div v-if="crawlResult" class="result-section">
-      <h3>爬取成功！</h3>
-      <div class="result-info">
-        <p>用户名: {{ crawlResult.username }}</p>
-        <p>爬取时间: {{ crawlResult.crawlTime }}</p>
-        <p>说说数量: {{ crawlResult.talks.length }}</p>
-      </div>
-      <button class="download-btn" @click="downloadJSON">
-        下载JSON文件
-      </button>
+    <div v-if="loading" class="progress-info">
+      <p>说说数量较多时可能需要较长时间，请耐心等待...</p>
+      <p>每页数据间隔10秒，避免请求过快被封禁</p>
     </div>
   </div>
 </template>
@@ -56,56 +38,85 @@ import { ref } from 'vue'
 import axios from 'axios'
 
 const formData = ref({
-  username: '',
   cookie: ''
 })
 
 const loading = ref(false)
 const message = ref('')
 const messageType = ref('info')
-const crawlResult = ref(null)
 
 const handleCrawl = async () => {
   loading.value = true
-  message.value = ''
-  crawlResult.value = null
+  message.value = '正在爬取，请稍候...'
+  messageType.value = 'info'
 
   try {
+    // 发送请求，responseType设置为blob以接收二进制数据
     const response = await axios.post('/api/crawl', {
-      username: formData.value.username,
       cookie: formData.value.cookie
+    }, {
+      responseType: 'blob',
+      timeout: 600000  // 10分钟超时
     })
 
-    if (response.data.success) {
-      crawlResult.value = response.data.data
-      message.value = '爬取成功！'
-      messageType.value = 'success'
-    } else {
-      message.value = response.data.message || '爬取失败'
+    // 检查响应类型，如果是JSON说明出错了
+    if (response.data.type === 'application/json') {
+      const text = await response.data.text()
+      const errorData = JSON.parse(text)
+      message.value = errorData.message || '爬取失败'
       messageType.value = 'error'
+      return
     }
+
+    // 获取文件名（从响应头中获取，或使用默认名称）
+    const contentDisposition = response.headers['content-disposition']
+    let filename = `qzone_talks_${Date.now()}.zip`
+
+    if (contentDisposition) {
+      const filenameMatch = contentDisposition.match(/filename="?(.+)"?/)
+      if (filenameMatch) {
+        filename = filenameMatch[1]
+      }
+    }
+
+    // 创建下载链接
+    const blob = new Blob([response.data], { type: 'application/zip' })
+    const url = URL.createObjectURL(blob)
+    const link = document.createElement('a')
+    link.href = url
+    link.download = filename
+    document.body.appendChild(link)
+    link.click()
+    document.body.removeChild(link)
+    URL.revokeObjectURL(url)
+
+    message.value = '爬取成功！文件已开始下载'
+    messageType.value = 'success'
+
   } catch (error) {
     console.error('爬取出错:', error)
-    message.value = error.response?.data?.message || '网络错误，请检查后端服务是否运行'
+
+    // 尝试解析错误响应
+    if (error.response?.data) {
+      try {
+        if (error.response.data instanceof Blob) {
+          const text = await error.response.data.text()
+          const errorData = JSON.parse(text)
+          message.value = errorData.message || '爬取失败'
+        } else {
+          message.value = error.response.data.message || '爬取失败'
+        }
+      } catch {
+        message.value = '爬取失败，请检查Cookie是否有效'
+      }
+    } else {
+      message.value = '网络错误，请检查后端服务是否运行'
+    }
+
     messageType.value = 'error'
   } finally {
     loading.value = false
   }
-}
-
-const downloadJSON = () => {
-  if (!crawlResult.value) return
-
-  const dataStr = JSON.stringify(crawlResult.value, null, 2)
-  const blob = new Blob([dataStr], { type: 'application/json' })
-  const url = URL.createObjectURL(blob)
-  const link = document.createElement('a')
-  link.href = url
-  link.download = `qzone_talks_${crawlResult.value.username}_${Date.now()}.json`
-  document.body.appendChild(link)
-  link.click()
-  document.body.removeChild(link)
-  URL.revokeObjectURL(url)
 }
 </script>
 
@@ -158,8 +169,7 @@ textarea {
   color: #666;
 }
 
-.submit-btn,
-.download-btn {
+.submit-btn {
   width: 100%;
   padding: 14px;
   font-size: 16px;
@@ -172,8 +182,7 @@ textarea {
   transition: transform 0.2s, box-shadow 0.2s;
 }
 
-.submit-btn:hover:not(:disabled),
-.download-btn:hover {
+.submit-btn:hover:not(:disabled) {
   transform: translateY(-2px);
   box-shadow: 0 6px 20px rgba(102, 126, 234, 0.4);
 }
@@ -203,29 +212,23 @@ textarea {
   border: 1px solid #f5c6cb;
 }
 
-.result-section {
-  margin-top: 30px;
-  padding: 20px;
-  background-color: #f8f9fa;
+.message.info {
+  background-color: #d1ecf1;
+  color: #0c5460;
+  border: 1px solid #bee5eb;
+}
+
+.progress-info {
+  margin-top: 20px;
+  padding: 16px;
+  background-color: #fff3cd;
+  border: 1px solid #ffeaa7;
   border-radius: 8px;
+  color: #856404;
 }
 
-.result-section h3 {
-  color: #667eea;
-  margin-bottom: 16px;
-}
-
-.result-info {
-  margin-bottom: 20px;
-}
-
-.result-info p {
-  margin: 8px 0;
-  color: #555;
-}
-
-.download-btn {
-  margin-top: 12px;
-  background: linear-gradient(135deg, #11998e 0%, #38ef7d 100%);
+.progress-info p {
+  margin: 6px 0;
+  font-size: 14px;
 }
 </style>
