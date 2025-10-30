@@ -49,20 +49,47 @@ function sleep(ms) {
 
 /**
  * 格式化时间戳
- * @param {number} timestamp - 时间戳
- * @returns {string} 格式化后的时间字符串
+ * @param {number|string} timestamp - 时间戳（秒或毫秒）或日期字符串
+ * @param {boolean} includeTime - 是否包含时间部分，默认true
+ * @returns {string} 格式化后的时间字符串，如：2025年10月30日 18:12:11
  */
-function formatTime(timestamp) {
-  const date = new Date(timestamp * 1000);
-  return date.toLocaleString('zh-CN', {
-    timeZone: 'Asia/Shanghai',
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-    second: '2-digit'
-  });
+function formatTime(timestamp, includeTime = true) {
+  if (!timestamp) return '';
+
+  let date;
+
+  // 处理不同的时间戳格式
+  if (typeof timestamp === 'string') {
+    return timestamp;
+  } else if (typeof timestamp === 'number') {
+    // 判断是秒还是毫秒（毫秒的时间戳通常大于 10000000000）
+    if (timestamp > 10000000000) {
+      date = new Date(timestamp); // 毫秒
+    } else {
+      date = new Date(timestamp * 1000); // 秒
+    }
+  } else {
+    return '';
+  }
+
+  // 检查日期是否有效
+  if (isNaN(date.getTime())) {
+    return '';
+  }
+
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+
+  if (!includeTime) {
+    return `${year}年${month}月${day}日`;
+  }
+
+  const hours = String(date.getHours()).padStart(2, '0');
+  const minutes = String(date.getMinutes()).padStart(2, '0');
+  const seconds = String(date.getSeconds()).padStart(2, '0');
+
+  return `${year}年${month}月${day}日 ${hours}:${minutes}:${seconds}`;
 }
 
 /**
@@ -72,7 +99,8 @@ function formatTime(timestamp) {
  */
 function extractComment(comment) {
   const result = {
-    content: comment.content || '',
+    name: comment.name || '匿名',
+    content: (comment.content || '').replace(/^@\{[^}]*\}\s*/, ''),
     time: formatTime(comment.createTime2 || comment.createTime)
   };
 
@@ -101,8 +129,8 @@ function extractTalkData(msg) {
   }
 
   // 视频
-  if (msg.video && msg.video.url3) {
-    talk.video = msg.video.url3;
+  if (msg.video && msg.video.length > 0) {
+    talk.videos = msg.video.map(v => v.url3).filter(Boolean);
   }
 
   // 定位信息
@@ -163,7 +191,7 @@ async function fetchTalksPage(cookie, g_tk, pos, num) {
 function generateMarkdown(talks, username) {
   let md = `# QQ空间说说备份\n\n`;
   md += `**用户：** ${username}\n`;
-  md += `**导出时间：** ${new Date().toLocaleString('zh-CN')}\n`;
+  md += `**导出时间：** ${formatTime(Date.now())}\n`;
   md += `**说说总数：** ${talks.length}\n\n`;
   md += `---\n\n`;
 
@@ -182,8 +210,12 @@ function generateMarkdown(talks, username) {
       md += `\n`;
     }
 
-    if (talk.video) {
-      md += `**视频：** ${talk.video}\n\n`;
+    if (talk.videos && talk.videos.length > 0) {
+      md += `**视频：**\n`;
+      talk.videos.forEach(video => {
+        md += `- ![视频](${video})\n`;
+      });
+      md += `\n`;
     }
 
     if (talk.lbs) {
@@ -193,12 +225,12 @@ function generateMarkdown(talks, username) {
     if (talk.comments && talk.comments.length > 0) {
       md += `**评论 (${talk.comments.length})：**\n\n`;
       talk.comments.forEach((comment, idx) => {
-        md += `${idx + 1}. [${comment.time}] ${comment.content}\n`;
+        md += `${idx + 1}. **${comment.name}：** ${comment.content} _(${comment.time})_\n`;
 
         // 递归显示回复
         if (comment.replies && comment.replies.length > 0) {
           comment.replies.forEach(reply => {
-            md += `   - [${reply.time}] ${reply.content}\n`;
+            md += `   - **${reply.name}：** ${reply.content} _(${reply.time})_\n`;
           });
         }
       });

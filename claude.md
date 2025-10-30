@@ -186,19 +186,21 @@ qzone_self_crawly/
 ```javascript
 [
   {
-    time: "2025/10/30 10:00:00",      // 中文格式化时间
+    time: "2025年10月30日 18:12:11",    // 中文日期时间格式
     content: "说说内容",
-    pics: ["图片URL1", "图片URL2"],   // 可选
-    video: "视频URL",                   // 可选
-    lbs: "位置名称",                    // 可选
-    comments: [                         // 可选
+    pics: ["图片URL1", "图片URL2"],     // 可选
+    video: "视频URL",                    // 可选
+    lbs: "位置名称",                     // 可选
+    comments: [                          // 可选
       {
+        name: "评论人昵称",              // 评论人名字
         content: "评论内容",
-        time: "2025/10/30 10:01:00",
-        replies: [                      // 嵌套回复
+        time: "2025年10月30日 18:13:00",
+        replies: [                       // 嵌套回复
           {
+            name: "回复人昵称",          // 回复人名字
             content: "回复内容",
-            time: "2025/10/30 10:02:00"
+            time: "2025年10月30日 18:14:00"
           }
         ]
       }
@@ -220,8 +222,11 @@ qzone_self_crawly/
   ```
 - `parseJSONP(jsonpStr)` - 解析 JSONP 格式
 - `sleep(ms)` - 延迟函数（用于请求间隔）
-- `formatTime(timestamp)` - 时间戳转中文格式
-- `extractComment(comment)` - 递归提取评论和回复
+- `formatTime(timestamp, includeTime)` - 时间戳转中文格式
+  - 自动识别秒级、毫秒级时间戳或字符串日期
+  - includeTime=true: "2025年10月30日 18:12:11"
+  - includeTime=false: "2025年10月30日"
+- `extractComment(comment)` - 递归提取评论和回复（包含评论人名字）
 - `extractTalkData(msg)` - 提取单条说说数据
 - `generateMarkdown(talks, username)` - 生成 Markdown 文档
 
@@ -464,33 +469,45 @@ const data = JSON.parse(jsonStr);
 - `total`: 说说总数
 - `usrinfo.uin`: 用户 QQ 号
 - `usrinfo.name`: 用户昵称
+- `pic[]`: 图片列表（取 `url3`）
+- `video[]`: 视频列表（取 `url3`）
+- `lbs.idname` + `lbs.name`: 位置信息
 - `msglist[]`: 说说列表
-  - `createTime`: 发布时间戳
+  - `createTime`: 发布时间戳（秒或毫秒）
   - `content`: 说说内容
-  - `pic[]`: 图片列表（取 `url3`）
-  - `video.url3`: 视频链接
-  - `lbs.idname` + `lbs.name`: 位置信息
   - `commentlist[]`: 评论列表
+    - `name`: 评论人昵称
     - `content`: 评论内容
-    - `createTime2`: 评论时间
-    - `list_3[]`: 嵌套回复（递归处理）
+    - `createTime2`: 评论时间戳
+    - `list_3[]`: 嵌套回复（递归处理，结构同上）
 
 ### 时间格式化
 ```javascript
-// Unix 时间戳 → 中文格式
-function formatTime(timestamp) {
-  const date = new Date(timestamp * 1000);
-  return date.toLocaleString('zh-CN', {
-    timeZone: 'Asia/Shanghai',
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-    hour: '2-digit',
-    minute: '2-digit',
-    second: '2-digit'
-  });
+// 支持多种时间戳格式 → 中文格式
+function formatTime(timestamp, includeTime = true) {
+  // 自动识别秒级时间戳、毫秒时间戳或日期字符串
+  // timestamp > 10000000000 视为毫秒，否则视为秒
+
+  // 输出格式：
+  // includeTime = true:  "2025年10月30日 18:12:11"
+  // includeTime = false: "2025年10月30日"
+
+  const date = new Date(timestamp > 10000000000 ? timestamp : timestamp * 1000);
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, '0');
+  const day = String(date.getDate()).padStart(2, '0');
+
+  if (!includeTime) {
+    return `${year}年${month}月${day}日`;
+  }
+
+  const hours = String(date.getHours()).padStart(2, '0');
+  const minutes = String(date.getMinutes()).padStart(2, '0');
+  const seconds = String(date.getSeconds()).padStart(2, '0');
+
+  return `${year}年${month}月${day}日 ${hours}:${minutes}:${seconds}`;
 }
-// 输出: 2025/10/30 10:00:00
+// 示例输出: 2025年10月30日 18:12:11
 ```
 
 ### 文件结构
